@@ -20,6 +20,10 @@ async function viewer() {
 }
 const index = z.number().int().min(0).max(4);
 const content = z.object({
+  place: z.number().int().min(0).max(11).optional(),
+  rtl: z.boolean().optional(),
+  opener: z.string().max(60).optional(),
+  closer: z.string().max(90).optional(),
   body: z.string().max(20000),
   from: z.string().max(80),
   paper: index,

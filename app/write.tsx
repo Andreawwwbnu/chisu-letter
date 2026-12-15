@@ -28,7 +28,7 @@ import {
   inks,
   inkNames,
   types,
-  fonts,
+  typeface,
   papers,
   hasText,
   type Letter,
@@ -38,6 +38,14 @@ import {
 import { poems, credit } from "./anthology";
 import { api, errorText, Modal } from "./ui";
 import { makeImage, download } from "./export";
+import {
+  places,
+  usePaper,
+  placeOf,
+  stamp,
+  localDate,
+  type Place,
+} from "./places";
 type Change = (x: Partial<Letter>) => void;
 function Drawing({ l, change }: { l: Letter; change?: Change }) {
   const [width, widthTo] = useState(4),
@@ -204,27 +212,45 @@ function Text({
     };
   }, [l.vertical, l.body, l.face, ref, inked]);
   const writable = !!change;
+  const p = placeOf(l);
+  const dir = l.vertical ? "ltr" : l.rtl ? "rtl" : "auto";
   return (
     <article
       className={
         "sheet paper" +
         l.paper +
         (l.vertical ? " vertical" : "") +
-        (inked ? " inked" : "")
+        (inked ? " inked" : "") +
+        (p ? " painted" : "") +
+        (p && l.face === 4 ? " scripted" : "") +
+        (l.rtl ? " read-rtl" : "")
       }
-      style={{ color: inks[l.ink], fontFamily: fonts[l.face] }}
+      lang={p?.locale}
+      style={{
+        color: inks[l.ink],
+        fontFamily: typeface(l),
+        ...(p ? { backgroundColor: p.tone } : {}),
+      }}
     >
-      <div className="stationery">
-        <span>尺素</span>
-        <time>{pretty(day(l.created))}</time>
+      {p && <img src={stamp(p)} alt="" className="paint-foot" />}
+      <div className="stationery" dir={l.rtl ? "rtl" : "ltr"}>
+        {p ? (
+          <span className="origin" lang={p.locale}>
+            {p.name}
+          </span>
+        ) : (
+          <span>尺素</span>
+        )}
+        <time>{p ? localDate(p, l.created) : pretty(day(l.created))}</time>
       </div>
-      <div className="to">
-        致　
+      <div className="to" dir={l.rtl ? "rtl" : "ltr"}>
+        {p ? <bdi>{l.opener}</bdi> : "致　"}
         {writable ? (
           <input
             aria-label="收信人"
             maxLength={100}
             placeholder="收信人的名字"
+            dir="auto"
             value={l.recipient}
             onChange={(e) => change({ recipient: e.target.value })}
           />
@@ -236,20 +262,20 @@ function Text({
         <div
           className="lines"
           key={String(l.vertical)}
-          dir={l.vertical ? "rtl" : "ltr"}
+          dir={l.vertical || l.rtl ? "rtl" : "ltr"}
         >
           {writable ? (
             <textarea
               ref={ref}
               aria-label="信的正文"
-              dir={l.vertical ? "ltr" : "auto"}
+              dir={dir}
               maxLength={20000}
               placeholder={inked ? "也可以在这里打字……" : prompts[l.kind]}
               value={l.body}
               onChange={(e) => change({ body: e.target.value })}
             />
           ) : (
-            <div className="finaltext" dir={l.vertical ? "ltr" : "auto"}>
+            <div className="finaltext" dir={dir}>
               {l.body}
             </div>
           )}
@@ -258,7 +284,8 @@ function Text({
       {(inked || !!l.strokes.length) && (
         <Drawing l={l} change={inked ? change : undefined} />
       )}
-      <div className="signature">
+      <div className="signature" dir={l.rtl ? "rtl" : "ltr"}>
+        {p && l.closer && <div>{l.closer}</div>}
         {writable ? (
           <input
             value={l.from}
@@ -392,6 +419,7 @@ export function Editor({
   initial: Letter;
   finish: (l?: Letter) => void;
 }) {
+  const [choosing, choose] = useState(false);
   const [l, set] = useState(initial),
     [status, notify] = useState(initial.modified ? "草稿已保存" : ""),
     [error, err] = useState(""),
@@ -407,6 +435,7 @@ export function Editor({
     saved = useRef<Letter | null>(initial.modified ? initial : null),
     serial = useRef(Promise.resolve()),
     sending = useRef(false);
+  const p = placeOf(l);
   const meaningful = (d: Letter) =>
     !!(
       version.current ||
@@ -426,7 +455,7 @@ export function Editor({
       kind,
       recipient: replace ? (kind ? people[kind] : "") : l.recipient,
       unlock: kind === 3 ? l.unlock || day(Date.now() + 365 * 86400000) : "",
-      guide: "",
+      guide: p?.ask || "",
     });
   }
   async function persist(d: Letter, sealed = false) {
@@ -543,7 +572,10 @@ export function Editor({
       screen.current?.scrollTo(0, 0);
     }
   }
-  useOverlayKeys(back, !insert && !discard && stage !== "seal" && !busy);
+  useOverlayKeys(
+    back,
+    !insert && !choosing && !discard && stage !== "seal" && !busy,
+  );
   useEffect(() => {
     screen.current?.focus();
   }, []);
@@ -647,6 +679,37 @@ export function Editor({
               </button>
             </div>
           )}
+          <div className="choose-country">
+            <button className="choose-scenery" onClick={() => choose(true)}>
+              <img src={p ? stamp(p) : "/art/voyage.webp"} alt="" />
+              <span>{p ? p.city + " · " + p.lang : "世界信笺"}</span>
+              <ChevronDown size={16} />
+            </button>
+            {p && (
+              <details className="addresses">
+                <summary>称呼与落款</summary>
+                <label>
+                  称呼
+                  <input
+                    dir="auto"
+                    value={l.opener || ""}
+                    maxLength={60}
+                    onChange={(e) => change({ opener: e.target.value })}
+                  />
+                </label>
+                <label>
+                  祝语
+                  <input
+                    dir="auto"
+                    value={l.closer || ""}
+                    maxLength={90}
+                    onChange={(e) => change({ closer: e.target.value })}
+                  />
+                </label>
+                <small>{p.meaning}，可修改或留空。</small>
+              </details>
+            )}
+          </div>
           <div className="bench">
             <div className="tools">
               <div>
@@ -655,10 +718,14 @@ export function Editor({
                   {papers.map((p, i) => (
                     <button
                       key={p}
-                      className={i === l.paper ? "on" : ""}
+                      className={!p && i === l.paper ? "on" : ""}
                       onClick={() =>
                         change({
                           paper: i,
+                          place: undefined,
+                          opener: undefined,
+                          closer: undefined,
+                          guide: p ? "" : l.guide,
                           ...(i === 3 ? { vertical: true } : {}),
                         })
                       }
@@ -685,11 +752,15 @@ export function Editor({
                   <ChevronDown />
                 </label>
                 <div className="orientation">
-                  {["横排", "竖排"].map((t, i) => (
+                  {["横排", "竖排", "右起"].map((t, i) => (
                     <button
-                      className={+l.vertical === i ? "chosen" : ""}
+                      className={
+                        (l.vertical ? 1 : l.rtl ? 2 : 0) === i ? "chosen" : ""
+                      }
                       key={t}
-                      onClick={() => change({ vertical: !!i })}
+                      onClick={() =>
+                        change({ vertical: i === 1, rtl: i === 2 })
+                      }
                     >
                       {t}
                     </button>
@@ -721,12 +792,10 @@ export function Editor({
                     if (!inked)
                       setTimeout(
                         () =>
-                          document
-                            .querySelector(".drawing")
-                            ?.scrollIntoView({
-                              block: "center",
-                              behavior: "smooth",
-                            }),
+                          document.querySelector(".drawing")?.scrollIntoView({
+                            block: "center",
+                            behavior: "smooth",
+                          }),
                         80,
                       );
                   }}
@@ -807,6 +876,33 @@ export function Editor({
               <Stamp />
               {busy ? "封缄中…" : "确认封缄"}
             </button>
+          </div>
+        </Modal>
+      )}
+      {choosing && (
+        <Modal
+          close={() => choose(false)}
+          label="世界信笺"
+          wide="country-picker"
+        >
+          <h2>借一页远方</h2>
+          <p className="note">
+            选择一处风景，换上当地的称呼、祝语和笔墨。你写下的正文和手绘会保留。
+          </p>
+          <div>
+            {places.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => {
+                  change(usePaper(t));
+                  choose(false);
+                }}
+              >
+                <img src={stamp(t)} alt="" />
+                <span>{t.city}</span>
+                <small>{t.lang}</small>
+              </button>
+            ))}
           </div>
         </Modal>
       )}

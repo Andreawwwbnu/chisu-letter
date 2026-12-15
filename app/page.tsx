@@ -27,9 +27,14 @@ import {
 } from "./model";
 import { poems, journey, credit, type Poem } from "./anthology";
 import { Editor, Read } from "./write";
-const tabs = ["desk", "poems", "letters", "story"],
-  nav = ["书桌", "世界诗笺", "我的信匣", "文字长河"];
-const todayPoems = [0, 6, 12, 17, 20, 22];
+import { Atlas, Shelf, Voyage, FromAfar } from "./atlas";
+import { type Place, usePaper } from "./places";
+const tabs = ["desk", "atlas", "poems", "letters", "story"],
+  nav = ["书桌", "远方来信", "世界诗笺", "我的信匣", "文字长河"];
+const todayPoems = [
+  2, 4, 9, 7, 8, 0, 13, 5, 10, 11, 12, 16, 21, 18, 3, 17, 23, 14, 19, 22, 6, 1,
+  15, 20,
+];
 const motto = ["回望来时的路", "珍藏这一刻", "约定重逢的日子"];
 const iconProps = { size: 21, strokeWidth: 1.6 };
 function Header({
@@ -47,7 +52,7 @@ function Header({
         <button
           className="brand"
           onClick={() => go("desk")}
-          aria-label="尺素书桌"
+          aria-label="尺素书桌 · Letters"
         >
           <img src="/favicon.svg" alt="" />
           尺素
@@ -101,32 +106,18 @@ function Love({
     </button>
   );
 }
-function Desk(a: Actions) {
-  const [i, change] = useState(0);
+function Desk(a: Actions & { visit: (p: Place) => void; all: () => void }) {
+  const [i, change] = useState(todayPoems[0]);
   useEffect(() => {
     const epoch = Date.parse("2026-12-12"),
       d = Math.floor((Date.parse(day()) - epoch) / 86400000);
-    change(todayPoems[((d % 6) + 6) % 6]);
+    change(todayPoems[((d % 24) + 24) % 24]);
   }, []);
   const p = poems[i];
   return (
     <main>
-      <section className="view">
-        <div className="landscape" />
-        <div className="wrap greeting">
-          <h1>
-            <img alt="见字如晤" src="/art/title.webp" fetchPriority="high" />
-            <span aria-hidden="true" className="seal">
-              尺素
-            </span>
-          </h1>
-          <p>写给所爱之人，也写给时光里的自己。</p>
-          <button className="primary start" onClick={() => a.write()}>
-            <Feather size={22} />
-            写一封信
-          </button>
-        </div>
-      </section>
+      <Voyage start={() => a.write()} visit={a.visit} />
+      <Shelf all={a.all} visit={a.visit} />
       <div className="wrap below">
         <section className="daily">
           <div className="sectionhead">
@@ -148,7 +139,12 @@ function Desk(a: Actions) {
               className={"poem-front fade " + (p.cn ? "foreign" : "")}
               onClick={() => a.pick(p)}
             >
-              <span>{p.cn || p.original}</span>
+              <bdi className="home-original" dir="auto">
+                {!p.cn
+                  ? p.original
+                  : p.original.replaceAll("\n", p.lang === "日语" ? "　" : " ")}
+              </bdi>
+              {p.cn && <span>{p.cn}</span>}
               <cite>—　{credit(p)}</cite>
             </button>
             <div className="post-actions">
@@ -543,6 +539,7 @@ function Mailbox({
   );
 }
 export default function App() {
+  const [place, visit] = useState<Place | null>(null);
   const [tab, tabTo] = useState("desk"),
     [items, update] = useState<Meta[]>([]),
     [stars, keep] = useState<number[]>([]),
@@ -669,7 +666,9 @@ export default function App() {
       <div className="site-content" inert={!!(draft || detail)}>
         <Header page={tab} go={go} profile={() => configure(true)} />
         {tab === "desk" ? (
-          <Desk {...a} />
+          <Desk {...a} visit={visit} all={() => go("atlas")} />
+        ) : tab === "atlas" ? (
+          <Atlas visit={visit} />
         ) : tab === "poems" ? (
           <LibraryView {...a} />
         ) : tab === "story" ? (
@@ -689,9 +688,21 @@ export default function App() {
         <footer>
           <span>尺素</span>
           <i />
-          山水有相逢，书信亦如是。
+          Letters to the World
         </footer>
       </div>
+      {place && (
+        <FromAfar
+          key={place.id}
+          p={place}
+          visit={visit}
+          close={() => visit(null)}
+          write={(p) => {
+            visit(null);
+            edit({ ...fresh(0), ...usePaper(p), from: sign });
+          }}
+        />
+      )}
       {settings && (
         <Signature
           sign={sign}

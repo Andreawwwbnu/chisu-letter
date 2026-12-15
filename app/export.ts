@@ -1,4 +1,5 @@
-import { type Letter, fonts, inks, day, pretty } from "./model";
+import { placeOf, localDate } from "./places";
+import { type Letter, typeface, inks, day, pretty } from "./model";
 async function picture(path: string) {
   const im = new Image();
   im.src = "/art/" + path;
@@ -11,28 +12,46 @@ const group =
     : null;
 const chars = (s: string) =>
   group ? Array.from(group.segment(s), (x) => x.segment) : Array.from(s);
+const splitter =
+  typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(undefined, { granularity: "word" })
+    : null;
+function words(s: string) {
+  return splitter
+    ? Array.from(splitter.segment(s), (v) => v.segment)
+    : s.split(/(\s+)/);
+}
 const bg = ["#fcf8ea", "#fff6ed", "#fffaf1", "#e9c691", "#e9f1f4"];
 const rtl = (s: string) => /^[^\p{L}]*[\u0590-\u08ff]/u.test(s);
 export async function makeImage(l: Letter) {
   const width = 820,
     pad = 76,
     leading = 50,
-    size = 25;
+    size = l.place != null && l.face === 4 ? 32 : l.rtl ? 30 : 25;
   const c = document.createElement("canvas"),
     g = c.getContext("2d")!;
-  const family = fonts[l.face];
+  const p = placeOf(l);
+  const family = typeface(l);
   const [art, noise] = await Promise.all([
-    l.paper === 1
-      ? picture("blossom.webp")
-      : l.paper === 2
-        ? picture("river.webp")
-        : null,
+    p
+      ? picture("place" + p.id + ".webp")
+      : l.paper === 1
+        ? picture("blossom.webp")
+        : l.paper === 2
+          ? picture("river.webp")
+          : null,
     picture("grain.svg"),
   ]);
-  const date = pretty(day(l.created));
+  const date = p ? localDate(p, l.created) : pretty(day(l.created));
+  const metaFont = "PenLatin,Song,Extended,Naskh,Bengali,JP,serif";
+  const dateFont = "Song,Extended,Naskh,Bengali,JP,serif";
   await Promise.all([
-    document.fonts.load(size + "px " + family, l.body + l.recipient + l.from),
-    document.fonts.load("18px Song", date),
+    document.fonts.load(
+      size + "px " + family,
+      l.body + l.recipient + l.from + (l.opener || "") + (l.closer || ""),
+    ),
+    document.fonts.load("18px " + dateFont, date),
+    document.fonts.load("30px " + metaFont, p?.name || "尺素"),
     document.fonts.load("26px Ma", "尺素"),
   ]);
   g.font = size + "px " + family;
@@ -40,7 +59,7 @@ export async function makeImage(l: Letter) {
     const out: string[] = [];
     for (const para of s.split("\n")) {
       let line = "";
-      for (const token of para.match(/[a-zA-ZÀ-ÿ\d’'-]+|\s+|[^\s]/gu) || []) {
+      for (const token of words(para)) {
         if (
           g.measureText(line + token).width > len &&
           line &&
@@ -63,8 +82,15 @@ export async function makeImage(l: Letter) {
     }
     return out;
   };
-  const to = wrap("致　" + l.recipient, width - 2 * pad),
-    from = l.from ? wrap(l.from, width - 2 * pad) : [];
+  const to = wrap(
+      p
+        ? [l.opener, l.recipient].filter(Boolean).join(" ")
+        : "致　" + l.recipient,
+      width - 2 * pad,
+    ),
+    from = [p && l.closer, l.from]
+      .filter(Boolean)
+      .flatMap((t) => wrap(String(t), width - 2 * pad));
   const lines = l.vertical
     ? l.body.split("\n").flatMap((para) => {
         const a = chars(para);
@@ -75,7 +101,12 @@ export async function makeImage(l: Letter) {
       })
     : wrap(l.body, width - 2 * pad - 8);
   const pages = l.vertical ? Math.ceil(lines.length / 13) : 0;
-  const textH = l.vertical ? pages * 756 : lines.length * leading;
+  const shortest = Math.max(
+    10,
+    ...lines.slice((pages - 1) * 13).map((s) => chars(s).length),
+  );
+  const tail = Math.min(756, shortest * 29 + 60);
+  const textH = l.vertical ? (pages - 1) * 756 + tail : lines.length * leading;
   const h = Math.max(
     1030,
     170 +
@@ -83,14 +114,14 @@ export async function makeImage(l: Letter) {
       textH +
       from.length * leading +
       (l.strokes.length ? 350 : 0) +
-      175,
+      (p ? 305 : 175),
   );
   const scale = Math.min(2, 14500 / h, Math.sqrt(15000000 / (width * h)));
   if (scale < 0.68) throw new Error("信很长，请用「打印」保存为多页 PDF。");
   c.width = width * scale;
   c.height = h * scale;
   g.scale(scale, scale);
-  g.fillStyle = bg[l.paper];
+  g.fillStyle = p?.tone || bg[l.paper];
   g.fillRect(0, 0, width, h);
   if (l.paper === 3) {
     for (let x = 0; x < width; x += 50) {
@@ -116,7 +147,7 @@ export async function makeImage(l: Letter) {
     w.globalCompositeOperation = "destination-in";
     const fade = w.createLinearGradient(0, 0, 0, wash.height);
     fade.addColorStop(0, "rgba(0,0,0,0)");
-    fade.addColorStop(0.45, "rgba(0,0,0,.38)");
+    fade.addColorStop(0.45, p ? "rgba(0,0,0,.24)" : "rgba(0,0,0,.38)");
     fade.addColorStop(1, "rgba(0,0,0,.85)");
     w.fillStyle = fade;
     w.fillRect(0, 0, wash.width, wash.height);
@@ -126,20 +157,22 @@ export async function makeImage(l: Letter) {
   g.strokeStyle = "#8c674c44";
   g.lineWidth = 1;
   g.strokeRect(32, 32, width - 64, h - 64);
-  g.fillStyle = "#9a392b";
-  g.font = "26px Ma";
-  g.fillText("尺素", pad, 97);
+  g.fillStyle = p ? "#49617b" : "#9a392b";
+  g.font = p ? "32px " + metaFont : "26px Ma";
+  g.textAlign = l.rtl ? "right" : "left";
+  g.direction = l.rtl ? "rtl" : "ltr";
+  g.fillText(p?.name || "尺素", l.rtl ? width - pad : pad, 97, 320);
   g.fillStyle = "#6e6151";
-  g.font = "18px Song,serif";
-  g.textAlign = "right";
-  g.fillText(date, width - pad, 96);
+  g.font = "18px " + dateFont;
+  g.textAlign = l.rtl ? "left" : "right";
+  g.fillText(date, l.rtl ? pad : width - pad, 96, 310);
   const color = inks[l.ink];
   g.fillStyle = color;
   g.font = size + "px " + family;
   function draw(s: string, y: number, sign = false) {
-    const right = sign || rtl(s);
+    const right = sign ? !l.rtl : l.rtl || rtl(s);
     g.textAlign = right ? "right" : "left";
-    g.direction = rtl(s) ? "rtl" : "ltr";
+    g.direction = l.rtl || rtl(s) ? "rtl" : "ltr";
     g.fillText(s, right ? width - pad : pad, y, width - 2 * pad);
   }
   let y = 162;
@@ -167,7 +200,10 @@ export async function makeImage(l: Letter) {
         top = y + 756 * Math.floor(i / 13);
       g.beginPath();
       g.moveTo(x - 25, top - 25);
-      g.lineTo(x - 25, top + 701);
+      g.lineTo(
+        x - 25,
+        top + (Math.floor(i / 13) === pages - 1 ? tail : 756) - 55,
+      );
       g.stroke();
       chars(row).forEach((c, j) => g.fillText(c, x, top + j * 29));
     });

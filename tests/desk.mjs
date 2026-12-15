@@ -25,6 +25,8 @@ await build({
   entryPoints: [
     "app/api/desk/route.ts",
     "app/model.ts",
+    "app/places.ts",
+    "app/atlas.tsx",
     "app/anthology.ts",
     "app/page.tsx",
     "app/write.tsx",
@@ -71,7 +73,7 @@ const root = "https://local.invalid/api/desk",
 const html = renderToString(React.createElement(home));
 for (const s of [
   "写一封信",
-  "见字如晤",
+  "写给远方",
   "世界诗笺",
   "我的信匣",
   "文字长河",
@@ -152,3 +154,42 @@ for (let i = 0; i < 4; i++) {
   a.equal(editor.includes("启封日"), i === 3);
 }
 console.log("Reading and composing states verified");
+const { places, localDate, usePaper } =
+  await import("../.sites-runtime/qacheck/places.js");
+const { Atlas, FromAfar } = await import("../.sites-runtime/qacheck/atlas.js");
+a.equal(new Set(places.map((p) => p.region)).size, 6);
+a.equal(places.length, 12);
+a(renderToString(React.createElement(Atlas, {})).includes("书信"));
+for (const p of places) {
+  const content = renderToString(React.createElement(FromAfar, { p }));
+  a(
+    content.includes(p.city) &&
+      content.includes("原创短笺") &&
+      content.includes("书信往事"),
+  );
+  const ll = {
+    ...fresh(0),
+    ...usePaper(p),
+    body: p.original,
+    recipient: "月",
+    sealed: 1,
+  };
+  const result = await save(ll);
+  a.equal(result.status, 200);
+  const ret = await (await get(ll.id)).json();
+  a.equal(ret.place, p.id);
+  a.equal(ret.opener, p.open);
+  a.equal(ret.closer, p.close);
+  a.equal(ret.rtl, ll.rtl);
+  a.equal(ret.vertical, ll.vertical);
+  const view = renderToString(
+    React.createElement(Read, { l: ret, close() {} }),
+  );
+  a(view.includes(localDate(p, ret.created)));
+  a(view.includes("place" + p.id + ".webp"));
+  a(existsSync("public/art/place" + p.id + ".webp"));
+  a(ret.rtl ? view.includes("read-rtl") : true);
+}
+console.log(
+  "12 dispatches and associated essays, regional dates, saved type and paper settings, six continental groups and original text passed",
+);

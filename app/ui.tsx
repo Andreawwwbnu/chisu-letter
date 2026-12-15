@@ -191,7 +191,7 @@ export function Sound() {
         onClick={() => show(!open)}
       >
         <AudioLines size={22} />
-        <span>{mode < 0 ? "听音" : ["檐雨", "江潮", "晚钟"][mode]}</span>
+        <span>{mode < 0 ? "听音" : ["檐雨", "海潮", "晚钟"][mode]}</span>
       </button>
       {open && (
         <div className="options lift">
@@ -203,7 +203,7 @@ export function Sound() {
               onClick={() => play(i)}
             >
               <Icon />
-              {["檐下听雨", "江上潮声", "山寺晚钟"][i]}
+              {["檐下听雨", "海边潮声", "远处晚钟"][i]}
               {i === mode ? <Pause /> : null}
             </button>
           ))}
